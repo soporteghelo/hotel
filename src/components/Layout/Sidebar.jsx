@@ -37,8 +37,7 @@ export default function Sidebar() {
           <Building2 size={20} className="text-white" />
         </div>
         <div>
-          <p className="font-bold text-white text-sm leading-tight">Campamento</p>
-          <p className="text-xs text-gray-400 leading-tight">El Teniente</p>
+          <p className="font-bold text-white text-sm leading-tight">Campamento Carlos</p>
         </div>
       </div>
 

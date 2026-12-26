@@ -68,8 +68,7 @@ export default function CheckOut() {
   async function handleCheckOut() {
     if (!selected || !fechaSalida) return;
     setLoading(true);
-    await new Promise(r => setTimeout(r, 300));
-    const result = checkOut({ idAsignacion: selected.id, fechaSalidaReal: fechaSalida });
+    const result = await checkOut({ idAsignacion: selected.id, fechaSalidaReal: fechaSalida });
     setLoading(false);
     if (result.success) {
       addToast(`Check-Out: ${selected.huesped?.nombre}`, 'success');
@@ -118,13 +117,14 @@ export default function CheckOut() {
             <p className="text-sm">{search ? 'Sin resultados' : 'No hay hospedajes activos'}</p>
           </div>
         ) : filtered.map(a => {
-          const isOverdue = a.fechaSalidaEstimada < today;
-          const noches = daysBetween(a.fechaLlegada, today);
+          const isOverdue  = a.fechaSalidaEstimada < today;
+          const noches     = daysBetween(a.fechaLlegada, today);
+          const diasVenc   = isOverdue ? daysBetween(a.fechaSalidaEstimada, today) : 0;
           return (
             <div key={a.id}
               className={`mobile-card ${isOverdue ? 'border-red-200 bg-red-50/50' : ''}`}
               onClick={() => openCheckOut(a)}>
-              <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-start justify-between gap-3 mb-2">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
                     <span className="font-bold text-blue-700 text-sm">{a.huesped?.nombre?.charAt(0)}</span>
@@ -138,12 +138,21 @@ export default function CheckOut() {
                   {a.cama?.codigo}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <div className="flex gap-3 text-xs text-gray-500">
-                  <span>Llegada: {formatDate(a.fechaLlegada)}</span>
-                  <span className={isOverdue ? 'text-red-600 font-semibold' : ''}>
-                    Sale: {formatDate(a.fechaSalidaEstimada)}{isOverdue ? ' ⚠' : ''}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-gray-400">{formatDate(a.fechaLlegada)}</span>
+                  <span className="text-gray-300">→</span>
+                  <span className={`text-xs font-medium ${isOverdue ? 'text-red-600' : 'text-gray-500'}`}>
+                    {formatDate(a.fechaSalidaEstimada)}
                   </span>
+                  <span className="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-medium">
+                    {noches}n
+                  </span>
+                  {isOverdue && (
+                    <span className="text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-bold">
+                      +{diasVenc}d vencido
+                    </span>
+                  )}
                 </div>
                 <Button size="sm" variant={isOverdue ? 'danger' : 'outline'}
                   onClick={e => { e.stopPropagation(); openCheckOut(a); }}>
@@ -231,34 +240,49 @@ export default function CheckOut() {
           </>
         }
       >
-        {selected && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 p-4 bg-gray-50 rounded-2xl">
-              <div>
-                <p className="text-xs text-gray-500">Huésped</p>
-                <p className="text-sm font-bold text-gray-800">{selected.huesped?.nombre}</p>
-                <p className="text-xs text-gray-500">{selected.huesped?.empresa}</p>
+        {selected && (() => {
+          const isOverdue = selected.fechaSalidaEstimada < today;
+          const noches    = daysBetween(selected.fechaLlegada, today);
+          const diasVenc  = isOverdue ? daysBetween(selected.fechaSalidaEstimada, today) : 0;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 p-4 bg-gray-50 rounded-2xl">
+                <div>
+                  <p className="text-xs text-gray-500">Huésped</p>
+                  <p className="text-sm font-bold text-gray-800">{selected.huesped?.nombre}</p>
+                  <p className="text-xs text-gray-500">{selected.huesped?.empresa}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Cama</p>
+                  <p className="text-sm font-bold font-mono text-gray-800">{selected.cama?.codigo}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Llegada</p>
+                  <p className="text-sm font-semibold text-gray-700">{formatDate(selected.fechaLlegada)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Salida estimada</p>
+                  <p className={`text-sm font-semibold ${isOverdue ? 'text-red-600' : 'text-gray-700'}`}>
+                    {formatDate(selected.fechaSalidaEstimada)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Noches de estadía</p>
+                  <p className="text-sm font-bold text-gray-800">{noches} noche{noches !== 1 ? 's' : ''}</p>
+                </div>
+                {isOverdue && (
+                  <div>
+                    <p className="text-xs text-red-500 font-medium">Días vencido</p>
+                    <p className="text-sm font-bold text-red-600">{diasVenc} día{diasVenc !== 1 ? 's' : ''}</p>
+                  </div>
+                )}
               </div>
-              <div>
-                <p className="text-xs text-gray-500">Cama</p>
-                <p className="text-sm font-bold font-mono text-gray-800">{selected.cama?.codigo}</p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500">Llegada</p>
-                <p className="text-sm font-semibold text-gray-700">{formatDate(selected.fechaLlegada)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500">Salida estimada</p>
-                <p className={`text-sm font-semibold ${selected.fechaSalidaEstimada < today ? 'text-red-600' : 'text-gray-700'}`}>
-                  {formatDate(selected.fechaSalidaEstimada)}
-                </p>
-              </div>
+              <Input label="Fecha real de salida" type="date" required
+                value={fechaSalida} onChange={e => setFechaSalida(e.target.value)}
+                hint="La cama pasará a estado 'Limpieza'" />
             </div>
-            <Input label="Fecha real de salida" type="date" required
-              value={fechaSalida} onChange={e => setFechaSalida(e.target.value)}
-              hint="La cama pasará a estado 'Limpieza'" />
-          </div>
-        )}
+          );
+        })()}
       </Modal>
     </div>
   );

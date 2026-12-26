@@ -48,6 +48,7 @@ export default function CheckIn() {
   const camas = useStore(s => s.camas);
   const cuartos = useStore(s => s.cuartos);
   const hotels = useStore(s => s.hotels);
+  const pabellones = useStore(s => s.pabellones);
   const checkIn = useStore(s => s.checkIn);
 
   const [step, setStep] = useState(1);
@@ -89,14 +90,16 @@ export default function CheckIn() {
     return cuartos.filter(c => freeBedsByCuarto[c.id]?.length > 0);
   }, [cuartos, freeBedsByCuarto]);
 
-  function getBedInCuarto(cuartoId, camarote, nivel) {
-    return camas.find(b => b.idCuarto === cuartoId && b.camarote === camarote && b.nivel === nivel);
+  function getBedInCuarto(cuartoId, guard, nivel) {
+    return camas.find(b => b.idCuarto === cuartoId && b.camarote === guard && b.nivel === nivel);
   }
 
-  function getCuartoHotelName(cuartoId) {
+  function getCuartoLabel(cuartoId) {
     const c = cuartos.find(q => q.id === cuartoId);
-    const h = hotels.find(h => h.id === c?.idHotel);
-    return h ? `${h.nombre} — Piso ${c.piso}` : '';
+    if (!c) return '';
+    const p = pabellones.find(p => p.id === c.idPabellon);
+    const habitacionNum = c.piso * 100 + c.numero;
+    return p ? `${p.nombre} — Hab. ${habitacionNum}` : `Hab. ${habitacionNum}`;
   }
 
   async function handleConfirm() {
@@ -104,9 +107,12 @@ export default function CheckIn() {
       addToast('Completa todos los campos requeridos', 'warning');
       return;
     }
+    if (fechaSalidaEst <= fechaLlegada) {
+      addToast('La fecha de salida debe ser posterior a la fecha de llegada', 'warning');
+      return;
+    }
     setLoading(true);
-    await new Promise(r => setTimeout(r, 300));
-    const result = checkIn({
+    const result = await checkIn({
       idHuesped: selectedGuest.id,
       idCama: selectedBed.id,
       fechaLlegada,
@@ -205,25 +211,26 @@ export default function CheckIn() {
             ) : (
               <div className="space-y-3 max-h-96 overflow-y-auto">
                 {cuartosWithFreeBeds.map(cuarto => {
-                  const hotel = hotels.find(h => h.id === cuarto.idHotel);
+                  const habitacionNum = cuarto.piso * 100 + cuarto.numero;
                   return (
-                    <div key={cuarto.id} className="border border-gray-200 rounded-xl p-4">
+                    <div key={cuarto.id} className="border border-gray-200 rounded-xl p-3">
                       <div className="flex justify-between items-start mb-3">
                         <div>
-                          <p className="text-sm font-semibold text-gray-800">
-                            Cuarto {String(cuarto.numero).padStart(2, '0')} — Piso {cuarto.piso}
-                          </p>
-                          <p className="text-xs text-gray-500">{hotel?.nombre}</p>
+                          <p className="text-sm font-semibold text-gray-800">Hab. {habitacionNum}</p>
+                          <p className="text-xs text-gray-500">{getCuartoLabel(cuarto.id)}</p>
                         </div>
                         <Badge value={cuarto.estado} />
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        {[1, 2].map(cam => (
-                          <div key={cam}>
-                            <p className="text-xs text-gray-500 mb-1 font-medium">Camarote {cam}</p>
-                            <div className="space-y-1.5">
+                      <div className="grid grid-cols-3 gap-2">
+                        {['A', 'B', 'C'].map(guard => (
+                          <div key={guard}>
+                            <p className="text-xs font-bold mb-1 text-center"
+                              style={{ color: guard === 'A' ? '#dc2626' : guard === 'B' ? '#16a34a' : '#ca8a04' }}>
+                              Guard {guard}
+                            </p>
+                            <div className="space-y-1">
                               {['INF', 'SUP'].map(nivel => {
-                                const bed = getBedInCuarto(cuarto.id, cam, nivel);
+                                const bed = getBedInCuarto(cuarto.id, guard, nivel);
                                 if (!bed) return null;
                                 const isAvailable = bed.estado === 'libre' || bed.estado === 'reservada';
                                 const isSelected = selectedBed?.id === bed.id;
@@ -232,7 +239,7 @@ export default function CheckIn() {
                                     key={nivel}
                                     disabled={!isAvailable}
                                     onClick={() => { setSelectedBed(bed); setSelectedCuarto(cuarto); }}
-                                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-xs transition-all ${
+                                    className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg border text-xs transition-all ${
                                       isSelected
                                         ? 'bg-blue-600 border-blue-600 text-white'
                                         : isAvailable
@@ -240,7 +247,7 @@ export default function CheckIn() {
                                           : 'bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed'
                                     }`}
                                   >
-                                    <span className="font-medium">{nivel === 'INF' ? 'Inferior' : 'Superior'}</span>
+                                    <span className="font-medium">{nivel}</span>
                                     <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white' : BED_COLORS[bed.estado] || 'bg-gray-300'}`} />
                                   </button>
                                 );
@@ -286,7 +293,7 @@ export default function CheckIn() {
                 <p className="text-xs text-blue-500 font-medium">Cama Asignada</p>
                 <p className="text-sm font-bold text-blue-900 font-mono">{selectedBed?.codigo}</p>
                 <p className="text-xs text-blue-600">
-                  Cuarto {String(selectedCuarto?.numero).padStart(2,'0')} — Piso {selectedCuarto?.piso}
+                  Hab. {selectedCuarto ? selectedCuarto.piso * 100 + selectedCuarto.numero : '—'}
                 </p>
               </div>
             </div>

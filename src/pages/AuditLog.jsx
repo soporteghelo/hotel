@@ -6,27 +6,88 @@ import { formatDateTime, formatRelative } from '../utils/dates.js';
 
 const PAGE_SIZE = 20;
 
-const ACTION_COLORS = {
-  CHECK_IN:          'bg-green-100 text-green-700',
-  CHECK_OUT:         'bg-blue-100 text-blue-700',
-  CREAR_HUESPED:     'bg-purple-100 text-purple-700',
-  EDITAR_HUESPED:    'bg-yellow-100 text-yellow-700',
-  ELIMINAR_HUESPED:  'bg-red-100 text-red-700',
-  CREAR_TICKET:      'bg-orange-100 text-orange-700',
-  EDITAR_TICKET:     'bg-orange-100 text-orange-600',
-  CAMBIAR_ESTADO_CAMA:'bg-teal-100 text-teal-700',
-  EDITAR_PERFIL:     'bg-indigo-100 text-indigo-700',
-  LOGIN:             'bg-gray-100 text-gray-600',
-  LOGOUT:            'bg-gray-100 text-gray-500',
+const ACTION_LABELS = {
+  CHECK_IN:             'Check-In',
+  CHECK_OUT:            'Check-Out',
+  CREAR_HUESPED:        'Nuevo Trabajador',
+  EDITAR_HUESPED:       'Editar Trabajador',
+  ELIMINAR_HUESPED:     'Eliminar Trabajador',
+  CREAR_TICKET:         'Ticket Creado',
+  EDITAR_TICKET:        'Ticket Actualizado',
+  CAMBIAR_ESTADO_CAMA:  'Estado de Cama',
+  EDITAR_PERFIL:        'Perfil Editado',
+  LOGIN:                'Inicio de Sesión',
+  LOGOUT:               'Cierre de Sesión',
+  CREAR_CAMPAMENTO:     'Campamento Creado',
+  CREAR_CUARTO:         'Cuarto Creado',
+  EDITAR_CAMA:          'Cama Editada',
+  CREAR_USUARIO:        'Usuario Creado',
+  EDITAR_USUARIO:       'Usuario Editado',
 };
+
+const ACTION_COLORS = {
+  CHECK_IN:             'bg-green-100 text-green-700',
+  CHECK_OUT:            'bg-blue-100 text-blue-700',
+  CREAR_HUESPED:        'bg-purple-100 text-purple-700',
+  EDITAR_HUESPED:       'bg-yellow-100 text-yellow-700',
+  ELIMINAR_HUESPED:     'bg-red-100 text-red-700',
+  CREAR_TICKET:         'bg-orange-100 text-orange-700',
+  EDITAR_TICKET:        'bg-orange-100 text-orange-600',
+  CAMBIAR_ESTADO_CAMA:  'bg-teal-100 text-teal-700',
+  EDITAR_PERFIL:        'bg-indigo-100 text-indigo-700',
+  LOGIN:                'bg-gray-100 text-gray-600',
+  LOGOUT:               'bg-gray-100 text-gray-500',
+};
+
+const DATE_FILTERS = [
+  { key: 'todo',   label: 'Todo' },
+  { key: 'hoy',    label: 'Hoy' },
+  { key: 'semana', label: 'Esta semana' },
+];
+
+function getDateRange(key) {
+  const now = new Date();
+  const todayStr = now.toISOString().split('T')[0];
+  if (key === 'hoy') return { from: todayStr, to: todayStr };
+  if (key === 'semana') {
+    const day = now.getDay();
+    const diffToMon = (day === 0 ? -6 : 1 - day);
+    const mon = new Date(now);
+    mon.setDate(now.getDate() + diffToMon);
+    return { from: mon.toISOString().split('T')[0], to: todayStr };
+  }
+  return null;
+}
+
+function formatDetail(val) {
+  if (!val) return null;
+  if (typeof val === 'object') {
+    const parts = [];
+    if (val.huesped) parts.push(val.huesped);
+    if (val.cama)    parts.push(val.cama);
+    if (parts.length) return parts.join(' · ');
+    const str = JSON.stringify(val);
+    return str.length > 55 ? str.slice(0, 53) + '…' : str;
+  }
+  const s = String(val);
+  return s.length > 60 ? s.slice(0, 58) + '…' : s;
+}
 
 export default function AuditLog() {
   const logAuditoria = useStore(s => s.logAuditoria);
+  const usuarios      = useStore(s => s.usuarios);
 
-  const [search, setSearch] = useState('');
-  const [filterUser, setFilterUser] = useState('todos');
+  const [search,        setSearch]        = useState('');
+  const [filterUser,    setFilterUser]    = useState('todos');
   const [filterEntidad, setFilterEntidad] = useState('todos');
-  const [page, setPage] = useState(1);
+  const [filterFecha,   setFilterFecha]   = useState('todo');
+  const [page,          setPage]          = useState(1);
+
+  const usuarioPorDni = useMemo(() => {
+    const m = {};
+    usuarios.forEach(u => { m[u.dni] = u.nombre; });
+    return m;
+  }, [usuarios]);
 
   const uniqueUsers = useMemo(() => {
     const set = new Set(logAuditoria.map(l => l.usuario));
@@ -39,44 +100,67 @@ export default function AuditLog() {
   }, [logAuditoria]);
 
   const filtered = useMemo(() => {
+    const range = getDateRange(filterFecha);
     return logAuditoria.filter(l => {
       if (filterUser !== 'todos' && l.usuario !== filterUser) return false;
       if (filterEntidad !== 'todos' && l.entidad !== filterEntidad) return false;
+      if (range) {
+        const dateStr = l.timestamp?.split('T')[0] ?? '';
+        if (dateStr < range.from || dateStr > range.to) return false;
+      }
       if (search) {
         const q = search.toLowerCase();
-        if (!l.accion.toLowerCase().includes(q) &&
-            !l.usuario.toLowerCase().includes(q) &&
-            !l.entidad.toLowerCase().includes(q)) return false;
+        const label = (ACTION_LABELS[l.accion] || l.accion).toLowerCase();
+        const nombre = (usuarioPorDni[l.usuario] || l.usuario).toLowerCase();
+        if (!label.includes(q) && !nombre.includes(q) && !l.entidad.toLowerCase().includes(q)) return false;
       }
       return true;
     });
-  }, [logAuditoria, filterUser, filterEntidad, search]);
+  }, [logAuditoria, filterUser, filterEntidad, filterFecha, search, usuarioPorDni]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages  = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const paginated   = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  function formatValue(val) {
-    if (!val) return '—';
-    if (typeof val === 'object') {
-      const str = JSON.stringify(val);
-      return str.length > 60 ? str.slice(0, 58) + '…' : str;
-    }
-    return String(val);
+  const hasFilters = search || filterUser !== 'todos' || filterEntidad !== 'todos' || filterFecha !== 'todo';
+
+  function clearFilters() {
+    setSearch(''); setFilterUser('todos'); setFilterEntidad('todos'); setFilterFecha('todo'); setPage(1);
   }
 
   return (
     <div className="space-y-3">
-      {/* Filters */}
+
+      {/* Filter panel */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
+
+        {/* Date quick-filter pills */}
+        <div className="flex gap-1.5">
+          {DATE_FILTERS.map(f => (
+            <button key={f.key} onClick={() => { setFilterFecha(f.key); setPage(1); }}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                filterFecha === f.key
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Search */}
         <input value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
-          placeholder="Buscar acción, usuario, entidad..."
+          placeholder="Buscar acción, usuario o entidad..."
           className="w-full px-3 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+
+        {/* User + entity selects */}
         <div className="grid grid-cols-2 gap-2">
           <select value={filterUser} onChange={e => { setFilterUser(e.target.value); setPage(1); }}
             className="px-3 py-2 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
             <option value="todos">Todos los usuarios</option>
-            {uniqueUsers.map(u => <option key={u} value={u}>{u}</option>)}
+            {uniqueUsers.map(u => (
+              <option key={u} value={u}>{usuarioPorDni[u] || u}</option>
+            ))}
           </select>
           <select value={filterEntidad} onChange={e => { setFilterEntidad(e.target.value); setPage(1); }}
             className="px-3 py-2 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -84,11 +168,11 @@ export default function AuditLog() {
             {uniqueEntidades.map(e => <option key={e} value={e}>{e}</option>)}
           </select>
         </div>
+
         <div className="flex justify-between items-center">
-          <p className="text-xs text-gray-500">{filtered.length} registros</p>
-          {(search || filterUser !== 'todos' || filterEntidad !== 'todos') && (
-            <button onClick={() => { setSearch(''); setFilterUser('todos'); setFilterEntidad('todos'); setPage(1); }}
-              className="text-xs text-blue-600 hover:text-blue-800">
+          <p className="text-xs text-gray-500">{filtered.length} registro{filtered.length !== 1 ? 's' : ''}</p>
+          {hasFilters && (
+            <button onClick={clearFilters} className="text-xs text-blue-600 hover:text-blue-800">
               Limpiar filtros
             </button>
           )}
@@ -100,23 +184,35 @@ export default function AuditLog() {
         {paginated.length === 0 ? (
           <div className="text-center py-12 text-gray-400 bg-white rounded-2xl border border-gray-100">
             <ClipboardList size={28} className="mx-auto mb-2 opacity-40" />
-            <p className="text-sm">Sin registros</p>
+            <p className="text-sm">{hasFilters ? 'Sin resultados' : 'Sin registros'}</p>
           </div>
-        ) : paginated.map(entry => (
-          <div key={entry.id} className="bg-white border border-gray-100 rounded-2xl shadow-sm p-4">
-            <div className="flex items-start justify-between gap-2 mb-2">
-              <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-semibold ${ACTION_COLORS[entry.accion] || 'bg-gray-100 text-gray-600'}`}>
-                {entry.accion.replace(/_/g, ' ')}
-              </span>
-              <span className="text-xs text-gray-400 flex-shrink-0">{formatRelative(entry.timestamp)}</span>
+        ) : paginated.map(entry => {
+          const label   = ACTION_LABELS[entry.accion] || entry.accion.replace(/_/g, ' ');
+          const nombre  = usuarioPorDni[entry.usuario] || entry.usuario;
+          const detalle = formatDetail(entry.valorNuevo);
+          const colorCls = ACTION_COLORS[entry.accion] || 'bg-gray-100 text-gray-600';
+          return (
+            <div key={entry.id} className="bg-white border border-gray-100 rounded-2xl shadow-sm p-3.5">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-semibold ${colorCls}`}>
+                  {label}
+                </span>
+                <span className="text-xs text-gray-400 flex-shrink-0">{formatRelative(entry.timestamp)}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+                  <span className="text-[10px] font-bold text-gray-500">{nombre?.charAt(0)?.toUpperCase()}</span>
+                </div>
+                <p className="text-sm font-medium text-gray-700 truncate">{nombre}</p>
+                <span className="text-gray-300 text-xs">·</span>
+                <p className="text-xs text-gray-400 truncate">{entry.entidad}</p>
+              </div>
+              {detalle && (
+                <p className="text-xs text-gray-400 mt-1.5 truncate pl-8">{detalle}</p>
+              )}
             </div>
-            <p className="text-sm font-medium text-gray-700 truncate">{entry.usuario}</p>
-            <p className="text-xs text-gray-400 mt-0.5">{entry.entidad}</p>
-            {entry.valorNuevo && (
-              <p className="text-xs text-gray-400 font-mono mt-1 truncate">{formatValue(entry.valorNuevo)}</p>
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Desktop: table */}
@@ -130,7 +226,7 @@ export default function AuditLog() {
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Usuario</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Acción</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Entidad</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Valor Nuevo</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Detalle</th>
                 </tr>
               </thead>
               <tbody>
@@ -138,24 +234,36 @@ export default function AuditLog() {
                   <tr>
                     <td colSpan={5} className="text-center py-12 text-gray-400">
                       <ClipboardList size={28} className="mx-auto mb-2 opacity-40" />
-                      <p>Sin registros con los filtros seleccionados</p>
+                      <p>{hasFilters ? 'Sin resultados con los filtros seleccionados' : 'Sin registros'}</p>
                     </td>
                   </tr>
-                ) : paginated.map(entry => (
-                  <tr key={entry.id} className="border-b border-gray-50 hover:bg-gray-50/50">
-                    <td className="px-6 py-3 text-xs text-gray-500 whitespace-nowrap">{formatDateTime(entry.timestamp)}</td>
-                    <td className="px-4 py-3 text-xs font-medium text-gray-700 max-w-[140px] truncate">{entry.usuario}</td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${ACTION_COLORS[entry.accion] || 'bg-gray-100 text-gray-600'}`}>
-                        {entry.accion.replace(/_/g, ' ')}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-gray-500">{entry.entidad}</td>
-                    <td className="px-4 py-3 text-xs text-gray-400 font-mono max-w-[200px] truncate">
-                      {formatValue(entry.valorNuevo)}
-                    </td>
-                  </tr>
-                ))}
+                ) : paginated.map(entry => {
+                  const label   = ACTION_LABELS[entry.accion] || entry.accion.replace(/_/g, ' ');
+                  const nombre  = usuarioPorDni[entry.usuario] || entry.usuario;
+                  const detalle = formatDetail(entry.valorNuevo);
+                  return (
+                    <tr key={entry.id} className="border-b border-gray-50 hover:bg-gray-50/50">
+                      <td className="px-6 py-3 text-xs text-gray-500 whitespace-nowrap">{formatDateTime(entry.timestamp)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+                            <span className="text-[10px] font-bold text-gray-500">{nombre?.charAt(0)?.toUpperCase()}</span>
+                          </div>
+                          <span className="text-xs font-medium text-gray-700 max-w-[120px] truncate">{nombre}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${ACTION_COLORS[entry.accion] || 'bg-gray-100 text-gray-600'}`}>
+                          {label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-500">{entry.entidad}</td>
+                      <td className="px-4 py-3 text-xs text-gray-400 max-w-[200px] truncate">
+                        {detalle || '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
